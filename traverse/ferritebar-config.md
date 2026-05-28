@@ -26,7 +26,7 @@ entrypoints:
 # Ferritebar Config
 
 ## Purpose
-Defines the TOML schema for bar, theme, modules, and power commands. Loads the file from the XDG config directory, falls back to defaults on read or parse failure, and emits reload signals when the file changes.
+Defines the TOML schema for bar, theme, color overrides, modules, and power commands. Loads the file from the XDG config directory, falls back to defaults on read or parse failure, and emits reload signals when the file changes.
 
 ## Scope of Touch
 Safe to edit when changing:
@@ -42,6 +42,7 @@ Risky to edit when changing:
 ## Authority Notes
 `config.toml` is the source of truth for runtime configuration.
 Parsed `Config` values are derived snapshots that get rebuilt on reload.
+The optional `[colors]` section is a sparse overlay over GTK-derived theme colors; omitted fields inherit from GTK instead of resetting the whole palette.
 
 ## Links
 - [App Runtime](app-runtime.md)

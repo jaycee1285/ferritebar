@@ -1,36 +1,34 @@
 {
+  # Migrated flake — consumes shared lib module from config-canary.
+  #
+  # To activate:
+  #   cp flake.nix flake.nix.bak
+  #   cp flake.nix.proposed flake.nix
+  #   nix flake update config
+  #   nix develop -c cargo build
+  #
+  # To revert:
+  #   git checkout flake.nix
+  #
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
+    config.url = "github:jaycee1285/config";
+    nixpkgs.follows = "config/nixpkgs";
     flake-utils.url = "github:numtide/flake-utils";
   };
 
-  outputs = { self, nixpkgs, flake-utils }:
+  outputs = { self, nixpkgs, config, flake-utils }:
     flake-utils.lib.eachDefaultSystem (system:
       let
         pkgs = nixpkgs.legacyPackages.${system};
         lib = pkgs.lib;
+        libs = config.lib.runtimeLibs pkgs;
 
-        runtimeDeps = with pkgs; [
-          gtk4
-          gtk4-layer-shell
-          glib
-          cairo
-          pango
-          gdk-pixbuf
-          graphene
-          wayland
-          wayland-protocols
-          libpulseaudio
-          libxkbcommon
-        ];
+        # ferritebar links the gtk4 base + its layer-shell extras.
+        runtimeDeps = libs.gtk4 ++ libs.ferritebar-extra;
 
-        # Bundled fonts — only what ferritebar actually uses
         barFonts = pkgs.symlinkJoin {
           name = "ferritebar-fonts";
-          paths = [
-            pkgs.font-awesome
-            pkgs.fira-sans
-          ];
+          paths = [ pkgs.font-awesome pkgs.fira-sans ];
         };
 
         barFontconfig = pkgs.writeText "ferritebar-fonts.conf" ''
@@ -49,24 +47,22 @@
           src = ./.;
           cargoLock.lockFile = ./Cargo.lock;
 
-          nativeBuildInputs = with pkgs; [
-            pkg-config
-          ];
-
+          nativeBuildInputs = [ pkgs.pkg-config ];
           buildInputs = runtimeDeps;
         };
       in
       {
+        # Optional flake output: lets runtime-libs-audit introspect what
+        # this repo consumes without parsing flake.nix.
+        libs.declared = {
+          categories = [ "gtk4" "ferritebar-extra" ];
+          local = [];
+        };
+
         devShells.default = pkgs.mkShell {
           nativeBuildInputs = with pkgs; [
-            rustc
-            cargo
-            rust-analyzer
-            clippy
-            rustfmt
-            pkg-config
+            rustc cargo rust-analyzer clippy rustfmt pkg-config
           ];
-
           buildInputs = runtimeDeps;
 
           RUST_LOG = "ferritebar=debug";

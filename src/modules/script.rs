@@ -11,6 +11,13 @@ struct ScriptOutput {
     class: Option<String>,
 }
 
+#[derive(Debug)]
+enum ScriptUpdate {
+    Data(ScriptOutput),
+    Empty,       // exec returned empty stdout
+    GateFailed,  // show_if command exited non-zero
+}
+
 async fn run_script(exec: &str) -> Option<ScriptOutput> {
     let output = tokio::process::Command::new("sh")
         .arg("-c")
@@ -56,18 +63,48 @@ async fn run_script(exec: &str) -> Option<ScriptOutput> {
 }
 
 pub fn build(config: &ScriptConfig) -> gtk::Widget {
-    let (tx, rx) = mpsc::channel::<ScriptOutput>(8);
+    let (tx, rx) = mpsc::channel::<ScriptUpdate>(8);
 
     let exec = config.exec.clone();
     let interval_secs = config.interval;
+    let show_if = config.show_if.clone();
+    let hide_on_empty = config.hide_on_empty;
 
     crate::spawn(async move {
         let mut interval = tokio::time::interval(tokio::time::Duration::from_secs(interval_secs));
         loop {
             interval.tick().await;
-            if let Some(data) = run_script(&exec).await {
-                if tx.send(data).await.is_err() {
-                    break;
+
+            // show_if gate: run first. Non-zero exit = hide and skip exec.
+            if let Some(ref gate) = show_if {
+                let gate_ok = tokio::process::Command::new("sh")
+                    .arg("-c")
+                    .arg(gate)
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .status()
+                    .await
+                    .map(|s| s.success())
+                    .unwrap_or(false);
+
+                if !gate_ok {
+                    if tx.send(ScriptUpdate::GateFailed).await.is_err() {
+                        break;
+                    }
+                    continue;
+                }
+            }
+
+            match run_script(&exec).await {
+                Some(data) => {
+                    if tx.send(ScriptUpdate::Data(data)).await.is_err() {
+                        break;
+                    }
+                }
+                None => {
+                    if tx.send(ScriptUpdate::Empty).await.is_err() {
+                        break;
+                    }
                 }
             }
         }
@@ -128,27 +165,41 @@ pub fn build(config: &ScriptConfig) -> gtk::Widget {
     let container_ref = container.clone();
     let mut prev_class: Option<String> = None;
 
-    super::recv_on_main_thread(rx, move |mut data| {
-        label.set_label(&data.text);
+    super::recv_on_main_thread(rx, move |update| match update {
+        ScriptUpdate::Data(mut data) => {
+            if hide_on_empty {
+                container_ref.set_visible(true);
+            }
 
-        if let Some(ref tooltip) = data.tooltip {
-            super::set_tooltip_text(container_ref.clone(), Some(tooltip));
-        } else {
-            super::set_tooltip_text(container_ref.clone(), None);
+            label.set_label(&data.text);
+
+            if let Some(ref tooltip) = data.tooltip {
+                super::set_tooltip_text(container_ref.clone(), Some(tooltip));
+            } else {
+                super::set_tooltip_text(container_ref.clone(), None);
+            }
+
+            // Remove previous dynamic class
+            if let Some(ref old) = prev_class {
+                container_ref.remove_css_class(old);
+            }
+
+            // Add new dynamic class
+            if let Some(ref class) = data.class {
+                container_ref.add_css_class(class);
+            }
+
+            // Take ownership instead of cloning
+            prev_class = std::mem::take(&mut data.class);
         }
-
-        // Remove previous dynamic class
-        if let Some(ref old) = prev_class {
-            container_ref.remove_css_class(old);
+        ScriptUpdate::Empty => {
+            if hide_on_empty {
+                container_ref.set_visible(false);
+            }
         }
-
-        // Add new dynamic class
-        if let Some(ref class) = data.class {
-            container_ref.add_css_class(class);
+        ScriptUpdate::GateFailed => {
+            container_ref.set_visible(false);
         }
-
-        // Take ownership instead of cloning
-        prev_class = std::mem::take(&mut data.class);
     });
 
     debug!("Script module '{}' created", config.name);

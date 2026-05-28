@@ -34,6 +34,14 @@ enum TrayUpdate {
         address: String,
         diffs: Vec<system_tray::menu::MenuDiff>,
     },
+    UpdateTitle {
+        address: String,
+        title: Option<String>,
+    },
+    UpdateTooltip {
+        address: String,
+        tooltip: Option<system_tray::item::Tooltip>,
+    },
     Remove {
         address: String,
     },
@@ -145,6 +153,16 @@ pub fn build(
                                         UpdateEvent::MenuDiff(diffs) => {
                                             let _ = tx
                                                 .send(TrayUpdate::UpdateMenuDiff { address, diffs })
+                                                .await;
+                                        }
+                                        UpdateEvent::Title(title) => {
+                                            let _ = tx
+                                                .send(TrayUpdate::UpdateTitle { address, title })
+                                                .await;
+                                        }
+                                        UpdateEvent::Tooltip(tooltip) => {
+                                            let _ = tx
+                                                .send(TrayUpdate::UpdateTooltip { address, tooltip })
                                                 .await;
                                         }
                                         _ => {}
@@ -333,6 +351,26 @@ pub fn build(
                 if let Some(ref mut menu) = item.menu {
                     system_tray::data::apply_menu_diffs(menu, &diffs);
                 }
+            }
+        }
+        TrayUpdate::UpdateTitle { address, title } => {
+            if let Some(item) = items_ref.borrow().get(&address) {
+                super::set_tooltip_text(item.image.clone(), title.as_deref());
+            }
+        }
+        TrayUpdate::UpdateTooltip { address, tooltip } => {
+            if let Some(item) = items_ref.borrow().get(&address) {
+                // Compose a single hover string from the SNI ToolTip struct.
+                // Most SNI apps put the headline in `title` and per-item detail
+                // in `description`; either may be empty.
+                let text = tooltip.map(|t| match (t.title.is_empty(), t.description.is_empty()) {
+                    (true, true) => String::new(),
+                    (true, false) => t.description,
+                    (false, true) => t.title,
+                    (false, false) => format!("{}\n{}", t.title, t.description),
+                });
+                let text = text.filter(|s| !s.is_empty());
+                super::set_tooltip_text(item.image.clone(), text.as_deref());
             }
         }
         TrayUpdate::Remove { address } => {

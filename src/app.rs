@@ -50,7 +50,7 @@ pub fn activate(app: &gtk::Application) {
     });
 
     // Extract theme colors and generate CSS
-    let colors = theme::extract_colors(&cfg.theme);
+    let colors = theme::extract_colors(&cfg.theme, &cfg.colors);
     let css = theme::generate_css(
         &colors,
         cfg.bar.height,
@@ -108,7 +108,7 @@ pub fn activate(app: &gtk::Application) {
         info!("Reloading config...");
 
         let cfg = config::load_config(&config_path);
-        let colors = theme::extract_colors(&cfg.theme);
+        let colors = theme::extract_colors(&cfg.theme, &cfg.colors);
         let css = theme::generate_css(
             &colors,
             cfg.bar.height,

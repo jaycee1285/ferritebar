@@ -7,6 +7,8 @@ pub struct Config {
     #[serde(default)]
     pub theme: ThemeConfig,
     #[serde(default)]
+    pub colors: ColorOverrides,
+    #[serde(default)]
     pub modules: ModuleLayout,
     #[serde(default)]
     pub power: PowerConfig,
@@ -70,6 +72,18 @@ pub struct ThemeConfig {
     pub success_color: Option<String>,
     pub warning_color: Option<String>,
     pub error_color: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize, Clone, Default)]
+pub struct ColorOverrides {
+    pub bar_bg_color: Option<String>,
+    pub bar_fg_color: Option<String>,
+    pub module_fg_color: Option<String>,
+    pub module_hover_bg_color: Option<String>,
+    pub active_bg_color: Option<String>,
+    pub active_fg_color: Option<String>,
+    pub menu_bg_color: Option<String>,
+    pub menu_fg_color: Option<String>,
 }
 
 fn default_font() -> String {
@@ -384,6 +398,12 @@ pub struct ScriptConfig {
     #[serde(default = "default_return_type")]
     pub return_type: String,
     pub on_click: Option<String>,
+    /// Hide the widget when `exec` returns empty output.
+    #[serde(default)]
+    pub hide_on_empty: bool,
+    /// Gate command: if set, run before each `exec` poll.
+    /// Non-zero exit hides the widget and skips `exec`.
+    pub show_if: Option<String>,
 }
 
 fn default_script_interval() -> u64 {

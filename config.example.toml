@@ -1,15 +1,44 @@
+# =============================================================================
+# Ferritebar Config
+# =============================================================================
+# All keys are shown below, even when commented out. Uncomment to override.
+# Hot-reload is supported: edit this file and changes apply instantly.
+#
+# Icons: ferritebar uses Font Awesome 7 (Free Solid / Free / Brands).
+# Find glyphs at https://fontawesome.com/search?o=r&m=free
+# Paste the Unicode escape into your config, e.g. icon = "\uf023" for a lock.
+# =============================================================================
+
 [bar]
-position = "top"
+position = "top"   # "top" or "bottom"
 height = 32
+
+# [bar.margin]
+# top = 0
+# bottom = 0
+# left = 0
+# right = 0
 
 [theme]
 icon_theme = "YAMIS"
-# Override colors (optional - auto-detected from GTK4 theme)
+# font = "Fira Sans"
+# font_size = 14          # Optional override; default is bar_height * 0.55, clamped at 14px
+
+# Per-token color overrides. Missing values are derived from your GTK4 theme.
+# `transparent` and `none` are accepted for background-like values.
+[colors]
+# bar_bg_color = "transparent"
+# bar_fg_color = "#4c4f69"
+# module_fg_color = "#1e66f5"
+# module_hover_bg_color = "#7992fa"
+# active_bg_color = "#1e66f5"
+# active_fg_color = "#ffffff"
 # menu_bg_color = "#eff1f5"
-# menu_fg_color = "rgba(0, 0, 0, 0.87)"
-# success_color = "#a3be8c"
-# warning_color = "#facc15"
-# error_color = "#f87171"
+# menu_fg_color = "#4c4f69"
+
+# =============================================================================
+# Left Modules
+# =============================================================================
 
 [[modules.left]]
 type = "workspaces"
@@ -33,25 +62,26 @@ interval = 5
 bar_width = 8
 bar_height = 22
 
+# =============================================================================
+# Center Modules
+# =============================================================================
+
 [[modules.center]]
 type = "taskbar"
-display = "icon"  # "icon", "title", or "both"
+display = "icon"        # "icon", "title", or "both"
 icon_size = 32
 max_title_length = 30
+# on_click = "hyprctl dispatch focuswindow address:{address}"   # Click a taskbar item
+
+# =============================================================================
+# Right Modules
+# =============================================================================
 
 [[modules.right]]
 type = "api_spend"
-icon = "\uf108"
+icon = "\uf108"         # Font Awesome 7 glyph
 interval = 300
 data_path = "~/.config/ferritebar/API.json"
-
-[[modules.right]]
-type = "script"
-name = "wg"
-exec = "ip link show wg0 >/dev/null 2>&1 && echo '{\"text\":\"VPN\",\"class\":\"connected\"}' || echo '{\"text\":\"VPN\",\"class\":\"disconnected\"}'"
-interval = 30
-icon = "\uf023"
-return_type = "json"
 
 # API.json example:
 # {
@@ -59,6 +89,68 @@ return_type = "json"
 #   "anthropic": { "api_key": "sk-ant-admin-...", "limit": 20.0 },
 #   "openrouter": { "api_key": "sk-or-...", "limit": 10.0 }
 # }
+
+# =============================================================================
+# Script Module — "bring your own data"
+# =============================================================================
+#
+# The script module polls a shell command and renders its output. It supports
+# two output formats:
+#
+#   1) Plain text — stdout becomes the label text.
+#
+#   2) JSON — stdout is parsed as {"text": "...", "tooltip": "...", "class": "..."}
+#      "class" is applied as a CSS class to the widget container, replacing the
+#      previous class. Use this to change color state dynamically.
+#
+# The script widget gets CSS classes: "module", "script", "script-<name>".
+# Style it in your GTK theme or rely on the generated CSS (e.g. .connected,
+# .disconnected, .critical, etc.)
+#
+# hide_on_empty — When true, the widget disappears if `exec` prints nothing.
+#                 This is useful for "show only when active" indicators
+#                 (VPN, USB mounts, specific window open, etc.).
+#
+# show_if       — A gate command run before every `exec` poll. Non-zero exit
+#                 hides the widget and skips `exec`. Zero exit shows it and
+#                 proceeds to `exec`. This is another way to achieve conditional
+#                 visibility without modifying your status script.
+#
+# Example A: Show a VPN icon only when WireGuard is up (hide_on_empty)
+[[modules.right]]
+type = "script"
+name = "wg"
+exec = "ip link show wg0 >/dev/null 2>&1 && echo '{\"text\":\"VPN\"}' || echo ''"
+interval = 30
+icon = "\uf023"         # fa-lock (Font Awesome 7)
+hide_on_empty = true
+
+# Example B: Same thing via show_if gate
+# [[modules.right]]
+# type = "script"
+# name = "wg2"
+# show_if = "ip link show wg0 >/dev/null 2>&1"
+# exec = "echo '{\"text\":\"VPN\"}'"
+# interval = 30
+# icon = "\uf023"
+
+# Example C: Dynamic color via JSON class
+# [[modules.right]]
+# type = "script"
+# name = "backup"
+# exec = "test -f /tmp/backup-in-progress && echo '{\"text\":\"↻\",\"class\":\"warning\"}' || echo '{\"text\":\"✓\",\"class\":\"success\"}'"
+# interval = 10
+# icon = "\uf0c7"      # fa-floppy-disk
+# on_click = "notify-send 'Backup' 'Last backup: $(date -r ~/.local/state/last_backup '+%Y-%m-%d %H:%M')'"
+
+# Example D: Static icon button with click action (no polling needed)
+# [[modules.right]]
+# type = "script"
+# name = "power"
+# exec = "echo '{\"text\":\"\"}'"   # dummy exec; interval can be high
+# interval = 3600
+# icon = "\uf011"      # fa-power-off
+# on_click = "wlogout"
 
 [[modules.right]]
 type = "tray"
@@ -68,6 +160,7 @@ icon_size = 20
 type = "network"
 format = "{icon}"
 interval = 10
+# on_click = "foot nmtui"    # Optional: open network manager TUI on click
 
 [[modules.right]]
 type = "audio"
@@ -85,9 +178,12 @@ max_charge = 80
 type = "clock"
 format = "%I:%M %p"
 tooltip_format = "%A, %B %d, %Y"
+# on_click = "gnome-calendar"   # Optional: open calendar on click
 
-# Power menu — standalone overlay triggered by `ferritebar msg power`
-# No bar module; bind to a key in your compositor (e.g. mod4+Escape)
+# =============================================================================
+# Power Menu (not a bar module — triggered via IPC: ferritebar msg power)
+# Bind to a compositor key, e.g.  mod4+Escape in labwc/rc.xml
+# =============================================================================
 [power]
 lock_cmd = "swaylock"
 suspend_cmd = "systemctl suspend"

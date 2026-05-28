@@ -11,6 +11,7 @@ depends_on:
   - app-runtime
   - ferritebar-config
   - theme-css-pipeline
+  - design-tokens
   - bar-shell-surface
   - module-host
   - polling-status-modules
@@ -31,6 +32,7 @@ entrypoints:
 - [App Runtime](app-runtime.md)
 - [Ferritebar Config](ferritebar-config.md)
 - [Theme CSS Pipeline](theme-css-pipeline.md)
+- [Design Tokens](design-tokens.md)
 - [IPC Bus](ipc-bus.md)
 
 ## Shell Surfaces
