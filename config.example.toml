@@ -157,6 +157,11 @@ type = "tray"
 icon_size = 20
 
 [[modules.right]]
+type = "server"
+interval = 5
+format = "{running}/{total}"
+
+[[modules.right]]
 type = "network"
 format = "{icon}"
 interval = 10
@@ -190,3 +195,18 @@ suspend_cmd = "systemctl suspend"
 reboot_cmd = "systemctl reboot"
 shutdown_cmd = "systemctl poweroff"
 # logout_cmd = "loginctl terminate-user $USER"
+
+# =============================================================================
+# Server Menu (not required as a bar module — triggered via IPC)
+# Commands: ferritebar msg server, ferritebar msg sb, ferritebar --server,
+#           or ferritebar --daemon
+# =============================================================================
+[server]
+
+# [[server.processes]]
+# nickname = "openswarm"
+# Optional. Defaults to serverbar-openswarm.service.
+# unit_name = "serverbar-openswarm.service"
+# launch_command = "openswarm --supervisor"
+# Optional fallback if systemctl --user cannot be queried.
+# status_command = "openswarm status"

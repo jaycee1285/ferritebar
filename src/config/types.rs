@@ -12,6 +12,8 @@ pub struct Config {
     pub modules: ModuleLayout,
     #[serde(default)]
     pub power: PowerConfig,
+    #[serde(default)]
+    pub server: ServerConfig,
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone)]
@@ -131,6 +133,8 @@ pub enum ModuleConfig {
     Weather(WeatherConfig),
     #[serde(rename = "agent_usage")]
     AgentUsage(AgentUsageConfig),
+    #[serde(rename = "server")]
+    Server(ServerModuleConfig),
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone)]
@@ -450,6 +454,52 @@ fn default_agent_usage_data_path() -> String {
     "~/.config/ferritebar/agents.json".to_string()
 }
 
+#[derive(Debug, Deserialize, Serialize, Clone)]
+pub struct ServerConfig {
+    #[serde(default)]
+    pub processes: Vec<ServerProcessConfig>,
+}
+
+#[derive(Debug, Deserialize, Serialize, Clone)]
+pub struct ServerModuleConfig {
+    #[serde(default = "default_server_icon")]
+    pub icon: String,
+    #[serde(default = "default_server_interval")]
+    pub interval: u64,
+    #[serde(default = "default_server_format")]
+    pub format: String,
+}
+
+impl Default for ServerConfig {
+    fn default() -> Self {
+        Self {
+            processes: Vec::new(),
+        }
+    }
+}
+
+fn default_server_icon() -> String {
+    String::new()
+}
+
+fn default_server_interval() -> u64 {
+    5
+}
+
+fn default_server_format() -> String {
+    "{running}/{total}".to_string()
+}
+
+#[derive(Debug, Deserialize, Serialize, Clone)]
+pub struct ServerProcessConfig {
+    pub nickname: String,
+    #[serde(default)]
+    pub unit_name: Option<String>,
+    pub launch_command: String,
+    #[serde(default)]
+    pub status_command: String,
+}
+
 impl ModuleConfig {
     /// Human-readable name for the toggle menu
     pub fn display_name(&self) -> String {
@@ -467,6 +517,7 @@ impl ModuleConfig {
             ModuleConfig::Script(cfg) => format!("Script: {}", cfg.name),
             ModuleConfig::Weather(_) => "Weather".to_string(),
             ModuleConfig::AgentUsage(_) => "Agent Usage".to_string(),
+            ModuleConfig::Server(_) => "Server".to_string(),
         }
     }
 

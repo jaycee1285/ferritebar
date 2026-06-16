@@ -45,7 +45,7 @@
           pname = "ferritebar-unwrapped";
           version = "0.1.0";
           src = ./.;
-          cargoLock.lockFile = ./Cargo.lock;
+          cargoHash = "sha256-0vyEC/iHy6hPBg8N2BK3XEDyNMWr74BPETbiqrcH2eY=";
 
           nativeBuildInputs = [ pkgs.pkg-config ];
           buildInputs = runtimeDeps;

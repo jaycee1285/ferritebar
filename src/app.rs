@@ -89,10 +89,13 @@ pub fn activate(app: &gtk::Application) {
     let bar = Bar::new(app, &cfg.bar);
 
     // Populate modules
-    modules::populate_bar(&bar, &cfg.modules, &colors, app);
+    modules::populate_bar(&bar, &cfg.modules, &colors, app, &cfg.server);
 
     // Standalone power menu (IPC-only, not a bar module)
     crate::power_menu::setup(app, &cfg.power, bar.window());
+
+    // Standalone server menu (IPC-only; optional status module is separate)
+    crate::modules::server::setup_menu(app, &cfg.server, bar.window());
 
     // Toggle menu for hiding/showing modules (IPC: ferritebar msg toggle)
     crate::toggle_menu::setup(app, &cfg, bar.window());
@@ -127,7 +130,7 @@ pub fn activate(app: &gtk::Application) {
 
         // Clear and rebuild modules
         bar_ref.clear();
-        modules::populate_bar(&bar_ref, &cfg.modules, &colors, &app_ref);
+        modules::populate_bar(&bar_ref, &cfg.modules, &colors, &app_ref, &cfg.server);
 
         info!("Config reloaded");
     });

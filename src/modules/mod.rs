@@ -7,6 +7,7 @@ mod meminfo;
 pub mod memory;
 pub mod network;
 pub mod script;
+pub mod server;
 pub mod swap;
 pub mod weather;
 pub mod taskbar;
@@ -17,7 +18,7 @@ use gtk::prelude::*;
 use tracing::debug;
 
 use crate::bar::Bar;
-use crate::config::types::{ModuleConfig, ModuleLayout, Position};
+use crate::config::types::{ModuleConfig, ModuleLayout, Position, ServerConfig};
 use crate::theme::ThemeColors;
 use std::cell::{Cell, RefCell};
 
@@ -107,6 +108,7 @@ fn build_module(
     bar_position: Position,
     bar_height: u32,
     bar_edge_margin: i32,
+    server_config: &ServerConfig,
 ) -> Option<gtk::Widget> {
     match config {
         ModuleConfig::AgentUsage(cfg) => Some(agent_usage::build(cfg)),
@@ -128,6 +130,7 @@ fn build_module(
             bar_edge_margin,
         )),
         ModuleConfig::Taskbar(cfg) => Some(taskbar::build(cfg)),
+        ModuleConfig::Server(cfg) => Some(server::build(cfg, server_config)),
     }
 }
 
@@ -137,25 +140,50 @@ pub fn populate_bar(
     layout: &ModuleLayout,
     colors: &ThemeColors,
     app: &gtk::Application,
+    server_config: &ServerConfig,
 ) {
     let pos = bar.position();
     let height = bar.height();
     let edge_margin = bar.edge_margin();
 
     for module_cfg in &layout.left {
-        if let Some(widget) = build_module(module_cfg, colors, app, pos, height, edge_margin) {
+        if let Some(widget) = build_module(
+            module_cfg,
+            colors,
+            app,
+            pos,
+            height,
+            edge_margin,
+            server_config,
+        ) {
             bar.start_container().append(&widget);
         }
     }
 
     for module_cfg in &layout.center {
-        if let Some(widget) = build_module(module_cfg, colors, app, pos, height, edge_margin) {
+        if let Some(widget) = build_module(
+            module_cfg,
+            colors,
+            app,
+            pos,
+            height,
+            edge_margin,
+            server_config,
+        ) {
             bar.center_container().append(&widget);
         }
     }
 
     for module_cfg in &layout.right {
-        if let Some(widget) = build_module(module_cfg, colors, app, pos, height, edge_margin) {
+        if let Some(widget) = build_module(
+            module_cfg,
+            colors,
+            app,
+            pos,
+            height,
+            edge_margin,
+            server_config,
+        ) {
             bar.end_container().append(&widget);
         }
     }

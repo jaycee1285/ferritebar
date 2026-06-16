@@ -68,6 +68,17 @@ fn main() {
         return;
     }
 
+    if matches!(
+        args.get(1).map(|s| s.as_str()),
+        Some("--server") | Some("--daemon")
+    ) {
+        if let Err(e) = runtime().block_on(ipc::send_msg("server")) {
+            eprintln!("ferritebar server: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
+
     let open_settings = args.get(1).map(|s| s.as_str()) == Some("settings");
     theme::set_wcag_report_enabled(wcag_report);
 
