@@ -6,12 +6,13 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 use tokio::sync::mpsc;
-use tracing::{debug, error, warn};
+use tracing::{debug, error, info, warn};
 
 use crate::config::types::{Position, TrayConfig};
 
 #[derive(Debug)]
 enum TrayUpdate {
+    Snapshot(Vec<TraySnapshotItem>),
     Add {
         address: String,
         icon_name: Option<String>,
@@ -29,6 +30,10 @@ enum TrayUpdate {
     UpdateMenu {
         address: String,
         menu: system_tray::menu::TrayMenu,
+    },
+    MenuConnect {
+        address: String,
+        menu_path: String,
     },
     UpdateMenuDiff {
         address: String,
@@ -57,10 +62,61 @@ enum ActivateAction {
     },
 }
 
+#[derive(Debug, Clone)]
+struct TraySnapshotItem {
+    address: String,
+    icon_name: Option<String>,
+    icon_pixmap: Option<Vec<system_tray::item::IconPixmap>>,
+    icon_theme_path: Option<String>,
+    title: Option<String>,
+    menu: Option<system_tray::menu::TrayMenu>,
+    menu_path: Option<String>,
+}
+
 struct TrayItem {
     image: gtk::Image,
     menu: Option<system_tray::menu::TrayMenu>,
     menu_path: Option<String>,
+}
+
+async fn send_tray_snapshot(
+    tx: &mpsc::Sender<TrayUpdate>,
+    items: &std::sync::Arc<std::sync::Mutex<system_tray::data::BaseMap>>,
+    reason: &str,
+) {
+    let snapshot: Vec<TraySnapshotItem> = {
+        let items_lock = items.lock().unwrap();
+        info!("Tray {reason} item count: {}", items_lock.len());
+        items_lock
+            .iter()
+            .map(|(address, (item, menu))| {
+                info!(
+                    "Tray {reason} item: address={} id={} title={:?} status={:?} icon_name={:?} pixmaps={} menu_path={:?} menu_ready={}",
+                    address,
+                    item.id,
+                    item.title,
+                    item.status,
+                    item.icon_name,
+                    item.icon_pixmap.as_ref().map(|p| p.len()).unwrap_or(0),
+                    item.menu,
+                    menu.is_some()
+                );
+                TraySnapshotItem {
+                    address: address.clone(),
+                    icon_name: item.icon_name.clone(),
+                    icon_pixmap: item.icon_pixmap.clone(),
+                    icon_theme_path: item.icon_theme_path.as_ref().map(|p| p.clone()),
+                    title: item.title.clone(),
+                    menu: menu.clone(),
+                    menu_path: item.menu.clone(),
+                }
+            })
+            .collect()
+    };
+
+    if !snapshot.is_empty() {
+        let _ = tx.send(TrayUpdate::Snapshot(snapshot)).await;
+    }
 }
 
 pub fn build(
@@ -80,25 +136,23 @@ pub fn build(
             Ok(client) => {
                 let mut event_rx = client.subscribe();
 
-                // Send initial items - collect under lock, then send
-                let initial: Vec<TrayUpdate> = {
-                    let items = client.items();
-                    let items_lock = items.lock().unwrap();
-                    items_lock
-                        .iter()
-                        .map(|(address, (item, menu))| TrayUpdate::Add {
-                            address: address.clone(),
-                            icon_name: item.icon_name.clone(),
-                            icon_pixmap: item.icon_pixmap.clone(),
-                            icon_theme_path: item.icon_theme_path.as_ref().map(|p| p.clone()),
-                            title: item.title.clone(),
-                            menu: menu.clone(),
-                            menu_path: item.menu.clone(),
-                        })
-                        .collect()
-                };
-                for update in initial {
-                    let _ = tx.send(update).await;
+                let client_items = client.items();
+                send_tray_snapshot(&tx, &client_items, "initial").await;
+
+                {
+                    let tx = tx.clone();
+                    let client_items = client_items.clone();
+                    crate::spawn(async move {
+                        for delay_ms in [250_u64, 750, 1500, 3000] {
+                            tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
+                            send_tray_snapshot(&tx, &client_items, "delayed").await;
+                        }
+                        let mut interval = tokio::time::interval(std::time::Duration::from_secs(5));
+                        loop {
+                            interval.tick().await;
+                            send_tray_snapshot(&tx, &client_items, "periodic").await;
+                        }
+                    });
                 }
 
                 // Listen for events and activation requests
@@ -115,6 +169,16 @@ pub fn build(
                             };
                             match event {
                                 system_tray::client::Event::Add(address, item) => {
+                                    info!(
+                                        "Tray add: address={} id={} title={:?} status={:?} icon_name={:?} pixmaps={} menu_path={:?}",
+                                        address,
+                                        item.id,
+                                        item.title,
+                                        item.status,
+                                        item.icon_name,
+                                        item.icon_pixmap.as_ref().map(|p| p.len()).unwrap_or(0),
+                                        item.menu,
+                                    );
                                     let _ = tx
                                         .send(TrayUpdate::Add {
                                             address,
@@ -137,6 +201,12 @@ pub fn build(
                                             icon_name,
                                             icon_pixmap,
                                         } => {
+                                            info!(
+                                                "Tray icon update: address={} icon_name={:?} pixmaps={}",
+                                                address,
+                                                icon_name,
+                                                icon_pixmap.as_ref().map(|p| p.len()).unwrap_or(0)
+                                            );
                                             let _ = tx
                                                 .send(TrayUpdate::UpdateIcon {
                                                     address,
@@ -146,8 +216,26 @@ pub fn build(
                                                 .await;
                                         }
                                         UpdateEvent::Menu(menu) => {
+                                            info!(
+                                                "Tray menu update: address={} items={}",
+                                                address,
+                                                menu.submenus.len()
+                                            );
                                             let _ = tx
                                                 .send(TrayUpdate::UpdateMenu { address, menu })
+                                                .await;
+                                        }
+                                        UpdateEvent::MenuConnect(menu_path) => {
+                                            info!(
+                                                "Tray menu connect: address={} menu_path={}",
+                                                address,
+                                                menu_path
+                                            );
+                                            let _ = tx
+                                                .send(TrayUpdate::MenuConnect {
+                                                    address,
+                                                    menu_path,
+                                                })
                                                 .await;
                                         }
                                         UpdateEvent::MenuDiff(diffs) => {
@@ -169,6 +257,7 @@ pub fn build(
                                     }
                                 }
                                 system_tray::client::Event::Remove(address) => {
+                                    info!("Tray remove: address={address}");
                                     let _ = tx.send(TrayUpdate::Remove { address }).await;
                                 }
                             }
@@ -251,6 +340,20 @@ pub fn build(
     let menu_box_ref = menu_box.clone();
 
     super::recv_on_main_thread(rx, move |update| match update {
+        TrayUpdate::Snapshot(snapshot) => {
+            for entry in snapshot {
+                apply_tray_snapshot_item(
+                    &container_ref,
+                    &items_ref,
+                    &popup_ref,
+                    &menu_box_ref,
+                    &activate_tx,
+                    icon_size,
+                    entry,
+                );
+            }
+            container_ref.set_visible(!items_ref.borrow().is_empty());
+        }
         TrayUpdate::Add {
             address,
             icon_name,
@@ -264,21 +367,22 @@ pub fn build(
             image.set_pixel_size(icon_size);
             image.add_css_class("tray-icon");
 
-            if let Some(ref name) = icon_name {
-                if !name.is_empty() {
-                    if let Some(ref path) = icon_theme_path {
-                        if !path.is_empty() {
-                            let icon_theme =
-                                gtk::IconTheme::for_display(&gtk::gdk::Display::default().unwrap());
-                            icon_theme.add_search_path(path);
-                        }
-                    }
-                    image.set_icon_name(Some(name));
+            if let Some(ref path) = icon_theme_path {
+                if !path.is_empty() {
+                    let icon_theme =
+                        gtk::IconTheme::for_display(&gtk::gdk::Display::default().unwrap());
+                    icon_theme.add_search_path(path);
                 }
+            }
+
+            if let Some(ref name) = icon_name.filter(|name| icon_name_available(name)) {
+                image.set_icon_name(Some(name));
             } else if let Some(ref mut pixmaps) = icon_pixmap {
                 if let Some(texture) = pixmap_to_texture(pixmaps, icon_size as u32) {
                     image.set_paintable(Some(&texture));
                 }
+            } else {
+                image.set_icon_name(Some("application-x-executable-symbolic"));
             }
 
             if let Some(ref t) = title {
@@ -328,22 +432,26 @@ pub fn build(
             mut icon_pixmap,
         } => {
             if let Some(item) = items_ref.borrow().get(&address) {
-                if let Some(ref name) = icon_name {
-                    if !name.is_empty() {
-                        item.image.set_icon_name(Some(name));
-                        return;
-                    }
-                }
-                if let Some(ref mut pixmaps) = icon_pixmap {
+                if let Some(ref name) = icon_name.filter(|name| icon_name_available(name)) {
+                    item.image.set_icon_name(Some(name));
+                } else if let Some(ref mut pixmaps) = icon_pixmap {
                     if let Some(texture) = pixmap_to_texture(pixmaps, icon_size as u32) {
                         item.image.set_paintable(Some(&texture));
                     }
+                } else {
+                    item.image
+                        .set_icon_name(Some("application-x-executable-symbolic"));
                 }
             }
         }
         TrayUpdate::UpdateMenu { address, menu } => {
             if let Some(item) = items_ref.borrow_mut().get_mut(&address) {
                 item.menu = Some(menu);
+            }
+        }
+        TrayUpdate::MenuConnect { address, menu_path } => {
+            if let Some(item) = items_ref.borrow_mut().get_mut(&address) {
+                item.menu_path = Some(menu_path);
             }
         }
         TrayUpdate::UpdateMenuDiff { address, diffs } => {
@@ -387,6 +495,108 @@ pub fn build(
 
     debug!("Tray module created");
     container.upcast()
+}
+
+fn apply_tray_snapshot_item(
+    container: &gtk::Box,
+    items: &Rc<RefCell<HashMap<String, TrayItem>>>,
+    popup: &gtk::ApplicationWindow,
+    menu_box: &gtk::Box,
+    activate_tx: &mpsc::Sender<ActivateAction>,
+    icon_size: i32,
+    mut entry: TraySnapshotItem,
+) {
+    if let Some(item) = items.borrow_mut().get_mut(&entry.address) {
+        apply_image_icon(
+            &item.image,
+            entry.icon_name,
+            entry.icon_pixmap.as_mut(),
+            icon_size,
+        );
+        if let Some(ref title) = entry.title {
+            super::set_tooltip_text(item.image.clone(), Some(title));
+        }
+        item.menu = entry.menu;
+        item.menu_path = entry.menu_path;
+        return;
+    }
+
+    let image = gtk::Image::new();
+    image.set_pixel_size(icon_size);
+    image.add_css_class("tray-icon");
+
+    if let Some(ref path) = entry.icon_theme_path {
+        if !path.is_empty() {
+            let icon_theme = gtk::IconTheme::for_display(&gtk::gdk::Display::default().unwrap());
+            icon_theme.add_search_path(path);
+        }
+    }
+
+    apply_image_icon(&image, entry.icon_name, entry.icon_pixmap.as_mut(), icon_size);
+
+    if let Some(ref title) = entry.title {
+        super::set_tooltip_text(image.clone(), Some(title));
+    }
+
+    let left_click = gtk::GestureClick::new();
+    left_click.set_button(1);
+    let addr = entry.address.clone();
+    let tx = activate_tx.clone();
+    left_click.connect_released(move |_, _, _, _| {
+        let _ = tx.try_send(ActivateAction::Primary(addr.clone()));
+    });
+    image.add_controller(left_click);
+
+    let right_click = gtk::GestureClick::new();
+    right_click.set_button(3);
+    let addr = entry.address.clone();
+    let items_rc = items.clone();
+    let popup_rc = popup.clone();
+    let menu_box_rc = menu_box.clone();
+    let tx = activate_tx.clone();
+    right_click.connect_released(move |gesture, _, _, _| {
+        let Some(widget) = gesture.widget() else {
+            return;
+        };
+        show_context_menu(&popup_rc, &menu_box_rc, &items_rc, &addr, &widget, &tx);
+    });
+    image.add_controller(right_click);
+
+    container.append(&image);
+    items.borrow_mut().insert(
+        entry.address,
+        TrayItem {
+            image,
+            menu: entry.menu,
+            menu_path: entry.menu_path,
+        },
+    );
+}
+
+fn apply_image_icon(
+    image: &gtk::Image,
+    icon_name: Option<String>,
+    icon_pixmap: Option<&mut Vec<system_tray::item::IconPixmap>>,
+    icon_size: i32,
+) {
+    if let Some(ref name) = icon_name.filter(|name| icon_name_available(name)) {
+        image.set_icon_name(Some(name));
+    } else if let Some(pixmaps) = icon_pixmap {
+        if let Some(texture) = pixmap_to_texture(pixmaps, icon_size as u32) {
+            image.set_paintable(Some(&texture));
+        }
+    } else {
+        image.set_icon_name(Some("application-x-executable-symbolic"));
+    }
+}
+
+fn icon_name_available(name: &str) -> bool {
+    if name.is_empty() {
+        return false;
+    }
+    gtk::gdk::Display::default()
+        .map(|display| gtk::IconTheme::for_display(&display).has_icon(name))
+        .unwrap_or(false)
 }
 
 fn create_popup_window(
